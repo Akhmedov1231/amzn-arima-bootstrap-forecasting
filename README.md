@@ -37,7 +37,7 @@ report/time_series_project.html  rendered report with all code outputs and plots
 figures/                         selected plots used in this README
 ```
 
-To read the full report, download `report/time_series_project.html` and open it in a browser.
+**[View the full report](https://akhmedov1231.github.io/amzn-arima-bootstrap-forecasting/report/time_series_project.html)** with all code outputs and plots.
 
 ## How to run
 
