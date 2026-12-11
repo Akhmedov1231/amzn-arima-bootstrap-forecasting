@@ -1,0 +1,813 @@
+---
+title: "Project in Time Series and Financial Time Series"
+author: "Group Future Casters"
+members: Tursunaliev Akbarkhon, Akhmedov Eldor, Mahmud Binnat
+output:
+  html_document: default
+  pdf_document: default
+notes: "For this assignment, we used AI tools to help check our code for errors and
+  suggest more practical implementation methods. We also used these tools to copy-edit
+  our writing, helping us express our ideas more clearly as non-native English speakers"
+fontsize: 11pt
+geometry: margin=2.5cm
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = TRUE,
+  message = FALSE,
+  warning = FALSE
+)
+
+library(quantmod)
+library(forecast)
+library(tseries)
+library(ggplot2)
+library(boot)
+library(xts)
+```
+
+# Exercise 1 – Stationary, but not Ergodic (Example 3)
+
+In this exercise we work on **Exercise 1** of (TS25).
+We consider **Example 3**, which in the assignment is defined as:
+
+> Let \((\epsilon_t \sim GWN(Y,\sigma^2))\), with \(GWN(Y,\sigma^2)\) denoting a Gaussian white noise process with fixed variance \(\sigma^2\) and random mean \(Y \sim U[-5,5]\) (Uniform distribution).  
+> Note that \(Y\) is not indexed by \(t\), thus it does not change over time. Assume \(\{\epsilon_t\}_{t=-\infty}^{\infty}\) and \(Y\) are independent.  
+> Define the process of interest
+> \[
+> Z_t = \theta Z_{t-1} + \epsilon_t,\qquad |\theta|<1.
+> \]
+
+Intuitively, the random variable \(Y\)  that is common to the whole trajectory, while the AR(1) recursion and the innovation \(\epsilon_t\) create local fluctuations around that level.
+
+---
+
+## 1. Choice of the example
+
+The assignment asks each group to pick one of three examples by drawing a value from \(\{1,2,3\}\), with the random seed fixed by the assignment rules. Our group seed is
+
+\[
+\text{seed} = 25102002.
+\]
+
+We then draw a single value from \(\{1,2,3\}\):
+
+```{r choose-example}
+seed <- 25102002
+set.seed(seed)
+
+example_draw <- sample(1:3, size = 1)
+example_draw
+```
+
+In our case the random draw is **3**, so we solve **Exercise 1 using Example 3**.
+
+---
+
+## 2. Part (a): Weak stationarity of \((Z_t)\)
+
+The model is
+\[
+Z_t = \theta Z_{t-1} + \epsilon_t,\qquad |\theta|<1,
+\]
+with
+\[
+\epsilon_t \mid Y=y \sim GWN(y,\sigma^2), \quad Y\sim U[-5,5].
+\]
+
+Conditional on \(Y=y\), \(\{\epsilon_t\}\) is a white-noise sequence with
+\[
+E[\epsilon_t \mid Y=y] = y, \qquad \mathrm{Var}(\epsilon_t \mid Y=y) = \sigma^2,
+\]
+and independent over time.
+
+A process \((Z_t)\) is *weakly stationary* if
+
+1. \(E[Z_t]\) does not depend on \(t\);
+2. \(\mathrm{Var}(Z_t)\) does not depend on \(t\);
+3. \(\gamma_Z(h) = \mathrm{Cov}(Z_t,Z_{t+h})\) depends only on the lag \(h\).
+
+We will use the **Law of Total Expectation** and the **Law of Total Variance**.
+
+### 2.1 Conditional behaviour given \(Y=y\)
+
+If we fix \(Y=y\), the model becomes a standard AR(1):
+
+\[
+Z_t = \theta Z_{t-1} + \epsilon_t,\qquad \epsilon_t \sim GWN(y,\sigma^2).
+\]
+
+When analysing \(Z_t \mid Y=y\), we assume that the process starts from its stationary 
+distribution, so that the conditional AR(1) model is already in its stationary regime. 
+This allows us to use the standard stationary AR(1) formulas for the mean, variance, 
+and autocovariance.
+
+For an AR(1) with constant-mean innovations and \(|\theta|<1\), it is known that there is a unique stationary solution with
+
+\[
+E[Z_t \mid Y=y] = \frac{y}{1-\theta},
+\]
+\[
+\mathrm{Var}(Z_t \mid Y=y) = \frac{\sigma^2}{1-\theta^2},
+\]
+\[
+\gamma_Z(h \mid Y=y) = \mathrm{Cov}(Z_t,Z_{t+h}\mid Y=y)
+= \frac{\sigma^2}{1-\theta^2}\,\theta^{|h|}.
+\]
+
+Thus, for each fixed \(y\), the process behaves like a stationary AR(1) with mean \(y/(1-\theta)\).
+
+### 2.2 Unconditional mean
+
+Using the law of total expectation,
+
+\[
+E[Z_t] = E\big(E[Z_t\mid Y]\big).
+\]
+
+From above,
+\[
+E[Z_t\mid Y=y] = \frac{y}{1-\theta},
+\]
+so
+\[
+E[Z_t] = \frac{1}{1-\theta}E[Y].
+\]
+
+Since \(Y\sim U[-5,5]\) is symmetric around zero, we have \(E[Y]=0\), hence
+
+\[
+E[Z_t] = 0 \quad \text{for all } t.
+\]
+
+The mean is constant, so the first condition for weak stationarity holds.
+
+### 2.3 Unconditional variance
+
+Now apply the law of total variance:
+
+\[
+\mathrm{Var}(Z_t) =
+E\big[\mathrm{Var}(Z_t\mid Y)\big]
++ \mathrm{Var}\big(E[Z_t\mid Y]\big).
+\]
+
+We have
+\[
+\mathrm{Var}(Z_t\mid Y=y)=\frac{\sigma^2}{1-\theta^2},
+\]
+which does not depend on \(y\), so
+\[
+E\big[\mathrm{Var}(Z_t\mid Y)\big]=\frac{\sigma^2}{1-\theta^2}.
+\]
+
+Moreover
+\[
+E[Z_t\mid Y=y]=\frac{y}{1-\theta}
+\quad\Rightarrow\quad
+\mathrm{Var}(E[Z_t\mid Y]) = \frac{\mathrm{Var}(Y)}{(1-\theta)^2}.
+\]
+
+For a uniform \(Y\sim U[-5,5]\),
+\[
+\mathrm{Var}(Y) = \frac{(5-(-5))^2}{12} = \frac{100}{12}.
+\]
+
+Hence
+\[
+\mathrm{Var}(Z_t)
+= \frac{\sigma^2}{1-\theta^2} + \frac{100}{12(1-\theta)^2},
+\]
+which does not depend on \(t\).
+
+### 2.4 Unconditional autocovariance
+
+We compute
+\[
+\gamma_Z(h) = \mathrm{Cov}(Z_t,Z_{t+h}).
+\]
+
+Using the law of total covariance,
+\[
+\gamma_Z(h)
+= E\big[\mathrm{Cov}(Z_t,Z_{t+h}\mid Y)\big]
++ \mathrm{Cov}\big(E[Z_t\mid Y],E[Z_{t+h}\mid Y]\big).
+\]
+
+From the conditional AR(1) formulas,
+\[
+\mathrm{Cov}(Z_t,Z_{t+h}\mid Y=y)
+= \frac{\sigma^2}{1-\theta^2}\,\theta^{|h|},
+\]
+so
+\[
+E\big[\mathrm{Cov}(Z_t,Z_{t+h}\mid Y)\big]
+= \frac{\sigma^2}{1-\theta^2}\,\theta^{|h|}.
+\]
+
+Also,
+\[
+E[Z_t\mid Y=y]=E[Z_{t+h}\mid Y=y]=\frac{y}{1-\theta}
+\Rightarrow
+\mathrm{Cov}\big(E[Z_t\mid Y],E[Z_{t+h}\mid Y]\big)
+= \frac{\mathrm{Var}(Y)}{(1-\theta)^2}
+= \frac{100}{12(1-\theta)^2}.
+\]
+
+Thus
+\[
+\gamma_Z(h) =
+\frac{\sigma^2}{1-\theta^2}\,\theta^{|h|}
++ \frac{100}{12(1-\theta)^2}, \qquad h\in\mathbb{Z}.
+\]
+
+This depends only on the lag \(h\), so all three conditions of weak stationarity are satisfied.
+
+**Conclusion (Part a).**  
+\((Z_t)\) is **weakly stationary** with
+
+\[
+E[Z_t]=0,\quad
+\mathrm{Var}(Z_t)=\frac{\sigma^2}{1-\theta^2}+\frac{100}{12(1-\theta)^2},\quad
+\gamma_Z(h)=\frac{\sigma^2}{1-\theta^2}\theta^{|h|}+\frac{100}{12(1-\theta)^2}.
+\]
+
+---
+
+## 3. Part (b): Autocorrelation and ergodicity
+
+The autocorrelation function is
+\[
+\rho_Z(h)=\frac{\gamma_Z(h)}{\gamma_Z(0)}.
+\]
+
+From above,
+\[
+\gamma_Z(0)=\frac{\sigma^2}{1-\theta^2}+\frac{100}{12(1-\theta)^2},
+\]
+and for \(h\neq 0\),
+\[
+\gamma_Z(h)=\frac{\sigma^2}{1-\theta^2}\theta^{|h|}+\frac{100}{12(1-\theta)^2}.
+\]
+
+Hence
+\[
+\rho_Z(h)
+= \frac{\dfrac{\sigma^2}{1-\theta^2}\theta^{|h|}
++ \dfrac{100}{12(1-\theta)^2}}
+  {\dfrac{\sigma^2}{1-\theta^2}
++ \dfrac{100}{12(1-\theta)^2}}.
+\]
+
+As \(|h|\to\infty\), the AR(1) term \(\theta^{|h|}\to 0\), but the part coming from \(Y\) remains:
+
+\[
+\lim_{|h|\to\infty}\rho_Z(h)
+= \frac{\dfrac{100}{12(1-\theta)^2}}
+{\dfrac{\sigma^2}{1-\theta^2}
++ \dfrac{100}{12(1-\theta)^2}}
+> 0.
+\]
+
+So the autocorrelation does **not** decay to 0 at large lags.
+For an ergodic stationary process, the autocorrelation must decay to zero as \(h\to\infty\). Since \(\rho_Z(h)\) converges to a strictly positive constant, this already violates a necessary condition for ergodicity.
+
+
+Consider the sample mean
+\[
+\bar{Z}_T=\frac{1}{T}\sum_{t=1}^T Z_t.
+\]
+
+Conditional on \(Y=y\), \((Z_t)\) is a stationary AR(1) with mean \(y/(1-\theta)\), and by the strong law of large numbers
+\[
+\bar{Z}_T \xrightarrow[T\to\infty]{a.s.} \frac{y}{1-\theta}.
+\]
+
+Unconditionally,
+\[
+\bar{Z}_T \xrightarrow[T\to\infty]{a.s.} \frac{Y}{1-\theta},
+\]
+so the limit of the sample mean is **random**, not equal to the constant mean \(E[Z_t]=0\).
+
+A stationary process whose sample mean does not converge to its population mean is **not ergodic**.  
+Hence \((Z_t)\) is stationary but **not ergodic**.
+
+---
+
+## 4. Part (c): Simulation study
+
+We now verify the previous results via simulation. Following the assignment, we set
+\[
+\sigma^2=1,\quad \theta=0.9,\quad Y\sim U[-5,5],\quad T=100.
+\]
+
+We will simulate trajectories using a short burn-in period to approach the stationary distribution.
+
+```{r parameters}
+set.seed(25102002)
+
+T      <- 100
+burnin <- 200
+sigma  <- 1
+theta  <- 0.9
+aY     <- -5
+bY     <- 5
+mean_theo <- 0
+varY      <- (bY - aY)^2 / 12
+var_theo  <- sigma^2 / (1 - theta^2) + varY / (1 - theta)^2
+
+mean_theo
+var_theo
+
+```
+
+### 4.1 Single realization
+
+```{r single-realization}
+Y <- runif(1, min = aY, max = bY)
+eps <- rnorm(T + burnin, mean = Y, sd = sigma)
+
+Z_full <- numeric(T + burnin)
+Z_full[1] <- Y
+
+for (t in 2:(T + burnin)) {
+  Z_full[t] <- theta * Z_full[t - 1] + eps[t]
+}
+
+Z <- tail(Z_full, T)
+Z_ts <- ts(Z)
+
+plot(Z_ts,
+     main = "Example 3: single realization of Z_t",
+     ylab = "Z_t", xlab = "t")
+abline(h = mean_theo, lty = 2)
+
+
+```
+
+From the plot, the series appears to fluctuate around a constant level with roughly constant variance and no visible trend, so it looks weakly stationary for this realization. The level is not 0 but is determined by the realized value of \(Y\), which matches the theory: conditional on \(Y\), \(\{Z_t\}\) is a stationary AR(1) process with mean \(Y/(1-\theta)\) and variance \(\sigma^2/(1-\theta^2)\). 
+
+However, the process is **not ergodic in mean**, because the long-run sample mean for each realization converges to \(Y/(1-\theta)\), not to the unconditional mean 0.
+
+```{r single-moments}
+mean_emp <- mean(Z)
+var_emp  <- var(Z)
+
+mean_emp; mean_theo
+var_emp;  var_theo
+```
+
+The empirical mean is not close to the unconditional theoretical mean of 0 because the series is generated with a fixed realized value of \(Y\). For a single trajectory, the sample mean instead converges to the conditional mean \(Y/(1-\theta)\).
+
+The empirical variance is close to the **conditional** theoretical variance \(\sigma^2/(1-\theta^2)\). It is not expected to match the much larger **unconditional** variance, which includes the variability of \(Y\) across different realizations and cannot be observed from a single time series.
+
+
+---
+
+### 4.2 Five realizations
+
+```{r five-realizations}
+set.seed(25102002)
+
+n_rep  <- 5
+Z_mat  <- matrix(NA, nrow = T, ncol = n_rep)
+Y_vals <- numeric(n_rep)
+
+for (j in 1:n_rep) {
+  Y_j <- runif(1, min = aY, max = bY)
+  eps_j <- rnorm(T + burnin, mean = Y_j, sd = sigma)
+  Z_full_j <- numeric(T + burnin)
+  Z_full_j[1] <- Y_j
+  
+  for (t in 2:(T + burnin)) {
+    Z_full_j[t] <- theta * Z_full_j[t - 1] + eps_j[t]
+  }
+  
+  Z_mat[, j] <- tail(Z_full_j, T)
+  Y_vals[j]  <- Y_j
+}
+
+matplot(Z_mat, type = "l", lty = 1,
+        main = "Five realizations of Z_t (different Y values)",
+        xlab = "t", ylab = "Z_t")
+legend("topleft",
+       legend = paste0("Y", 1:n_rep, " = ", round(Y_vals, 2)),
+       lty = 1, col = 1:n_rep, cex = 0.7)
+```
+
+Each realization has a different long-run level, roughly \(Y_j/(1-\theta)\). This illustrates visually why the process is not ergodic: observing one single series does not reveal the full distribution of \(Y\).
+
+---
+
+### 4.3 Monte Carlo study \((M=10000)\)
+
+```{r monte-carlo}
+set.seed(25102002)
+
+M <- 10000
+Z_MC <- matrix(NA, nrow = T, ncol = M)
+
+for (m in 1:M) {
+  Y_m <- runif(1, min = aY, max = bY)
+  eps_m <- rnorm(T + burnin, mean = Y_m, sd = sigma)
+  Z_full_m <- numeric(T + burnin)
+  Z_full_m[1] <- Y_m
+  
+  for (t in 2:(T + burnin)) {
+    Z_full_m[t] <- theta * Z_full_m[t - 1] + eps_m[t]
+  }
+  
+  Z_MC[, m] <- tail(Z_full_m, T)
+}
+
+mean_t <- apply(Z_MC, 1, mean)
+var_t  <- apply(Z_MC, 1, var)
+
+par(mfrow = c(1, 2))
+plot(mean_t, type = "l",
+     main = "Monte Carlo mean over t",
+     ylab = "mean_hat(Z_t)", xlab = "t")
+abline(h = mean_theo, lty = 2)
+
+plot(var_t, type = "l",
+     main = "Monte Carlo variance over t",
+     ylab = "var_hat(Z_t)", xlab = "t")
+abline(h = var_theo, lty = 2)
+par(mfrow = c(1, 1))
+```
+
+The Monte Carlo mean \(\hat{E}(Z_t)\) is essentially zero for all \(t\), in agreement with the unconditional mean derived in part (a).
+
+The Monte Carlo variance \(\widehat{\operatorname{Var}}(Z_t)\) is nearly constant over time, confirming that \(\{Z_t\}\) is weakly stationary. Its level matches the **unconditional variance**
+\[
+\operatorname{Var}(Z_t)
+= \frac{\sigma^2}{1-\theta^2}
++ \frac{\operatorname{Var}(Y)}{(1-\theta)^2},
+\]
+which is large due to the dispersion of the random mean \(Y\). This demonstrates that while each single realization has conditional variance \(\sigma^2/(1-\theta^2)\), the unconditional variance is much larger because it includes the variability of \(Y\) across different series.
+
+
+---
+
+### 4.4 ACF and comparison with theory
+
+```{r acf-single}
+acf(Z_ts, lag.max = 50,
+    main = "Sample ACF of Z_t (single realization)")
+```
+
+Now we compute the theoretical autocorrelation numerically and compare with empirical estimates at small lags.
+
+```{r rho-theoretical}
+gamma0 <- sigma^2 / (1 - theta^2) + varY / (1 - theta)^2
+
+rho_theo <- function(h) theta^abs(h)
+
+
+lags <- 1:10
+rho_theo_vals <- sapply(lags, rho_theo)
+rho_theo_vals
+```
+
+```{r acf-manual}
+cor_lag <- function(z, h) {
+  cor(z[1:(length(z) - h)], z[(1 + h):length(z)])
+}
+
+rho_hat <- sapply(lags, function(h) cor_lag(Z, h))
+data.frame(lag = lags,
+           rho_hat = round(rho_hat, 3),
+           rho_theoretical = round(rho_theo_vals, 3))
+```
+
+The empirical autocorrelations \(\hat\rho_h\) are all positive and, for small and moderate lags, close to the theoretical values \(\theta^{|h|}\). They decay slowly toward zero as \(h\) increases, which is typical for an AR(1) process with \(\theta = 0.9\). 
+
+Since these autocorrelations are computed from a single realization with a fixed \(Y\), they reflect the conditional correlation structure and do not reveal the lack of ergodicity that appears only when we compare many realizations with different values of \(Y\).
+
+---
+
+### 4.5 Comment on \(\hat\rho_h\) and ergodicity
+
+For an ergodic stationary process, the sample autocorrelation \(\hat\rho_h\) computed from a single long realization converges to the true autocorrelation \(\rho_h\). In the present model this does not occur, because the process is stationary only **conditionally** on the realized value of \(Y\).
+
+A single trajectory corresponds to one fixed value of \(Y\). Its sample mean converges to \(Y/(1-\theta)\), and its sample autocorrelation \(\hat\rho_h\) converges to the **conditional** theoretical ACF \(\theta^{|h|}\). It therefore provides no information about the unconditional autocorrelation, which averages over different values of \(Y\) and behaves very differently.
+
+Although Monte Carlo averages across many independent simulated series recover the unconditional ACF, such averaging is not possible from a single observed realization. Hence the sample autocorrelation from one series is **not a consistent estimator** of the unconditional \(\rho_h\). This shows that in this example, **stationarity does not imply ergodicity**.
+
+---
+
+### 4.6 Sensitivity to the AR parameter \(\theta\)
+
+Try different theta values
+```{r theta}
+thetas <- c(0.2, 0.5, 0.95)
+
+par(mfrow = c(1, 3))
+for (th in thetas) {
+  Z_tmp <- arima.sim(n = 100, list(ar = th)) + 40   # shift for visibility
+  plot(Z_tmp, main = paste("theta =", th), ylab = "Z_t")
+}
+par(mfrow = c(1, 1))
+```
+
+By varying \(\theta\), we observe that small values (e.g.\ 0.2) give weak dependence and a quickly decaying ACF, while large values (e.g.\ 0.95) produce very persistent series with slow ACF decay. This matches the AR(1) theory.
+
+Changing \(\sigma^2\) affects the variability of \(Z_t\) but not the shape of the ACF. Changing the distribution of \(Y\) alters the long-run mean of each realization, which highlights the non-ergodicity of the process.
+
+
+This concludes **Exercise 1** for **Example 3**.
+
+
+
+---
+
+ # Exercise 2 – ARIMA Forecasting and Bootstrap Prediction Intervals for AMZN (2015–2025)
+
+
+## (a) Choose & load the time series
+
+We consider a discrete-time stochastic process ({X_t}), here **Amazon’s daily closing stock price**. For ARIMA modelling we work with **equally spaced observations**, so daily closing prices are a natural choice. Amazon (AMZN) is a large, highly liquid tech stock, which makes it suitable for time-series modelling and forecasting.
+
+```{r a_data}
+start_date <- as.Date("2015-01-01")
+end_date   <- as.Date("2025-01-01")
+
+getSymbols("AMZN", src = "yahoo", from = start_date, to = end_date)
+
+AMZN_close <- na.omit(AMZN$AMZN.Close)
+
+autoplot(AMZN_close) +
+  ggtitle("Amazon (AMZN) Daily Closing Price, 2015–2025") +
+  xlab("Date") + ylab("Price (USD)")
+```
+
+
+The code shows Amazon’s (AMZN) daily closing prices from 2015–2025 and plots the resulting time series. The plot shows a strong upward trend along with periods of increased volatility, especially during major market events. This indicates that the series is non-stationary and will require differencing before ARIMA modelling. Overall, the data display typical financial-market behavior—trending, noisy, and volatile—making them suitable for studying forecast uncertainty in the next steps.
+
+## (b) Pre-processing & Box–Jenkins model selection
+
+
+```{r b_preprocess}
+logA <- log(AMZN_close)
+
+autoplot(logA) + ggtitle("Log AMZN price") +
+  xlab("Date") + ylab("log(Price)")
+
+adf_log  <- adf.test(logA)   
+pp_log   <- pp.test(logA)
+kpss_log <- kpss.test(logA)  
+
+adf_log
+pp_log
+kpss_log
+
+dlogA <- diff(logA)
+dlogA <- na.omit(dlogA)
+
+autoplot(dlogA) + ggtitle("Differenced log AMZN (approx. log returns)") +
+  xlab("Date") + ylab("Δ log(Price)")
+
+adf_dlog  <- adf.test(dlogA)
+pp_dlog   <- pp.test(dlogA)
+kpss_dlog <- kpss.test(dlogA)
+
+adf_dlog
+pp_dlog
+kpss_dlog
+```
+
+```{r b_acfpacf}
+autoplot(acf(dlogA, plot = FALSE))  + ggtitle("ACF of AMZN log returns")
+autoplot(pacf(dlogA, plot = FALSE)) + ggtitle("PACF of AMZN log returns")
+```
+
+We now fit several ARIMA candidates to **log prices with (d = 1)** and compare AIC/BIC. We also fit an automatic ARIMA for reference.
+
+```{r b_models}
+m1 <- Arima(logA, order = c(0,1,0))
+m2 <- Arima(logA, order = c(1,1,0))
+m3 <- Arima(logA, order = c(0,1,1))
+m4 <- Arima(logA, order = c(1,1,1))
+m5 <- Arima(logA, order = c(2,1,0))
+m6 <- Arima(logA, order = c(2,1,1))
+
+AIC(m1, m2, m3, m4, m5, m6)
+BIC(m1, m2, m3, m4, m5, m6)
+
+fit_auto <- auto.arima(AMZN_close)
+fit_auto
+```
+
+Model diagnostics
+
+```{r b_diagnostics}
+checkresiduals(fit_auto)
+```
+
+
+The log-transformed AMZN series still appears non-stationary, and the ADF and PP tests fail to reject the unit-root null, while the KPSS test rejects stationarity. This confirms that the log price requires one difference (d = 1). After differencing, the stationarity tests reverse: ADF and PP now reject the unit root, and KPSS no longer rejects stationarity, indicating that the differenced log series (log returns) is stationary.
+
+The ACF of the differenced log series decays quickly with a small negative lag-1 spike, while the PACF shows only a weak first-lag effect. This suggests that low-order ARIMA models such as ARIMA(0,1,1), ARIMA(1,1,0), or ARIMA(1,1,1) are plausible.
+
+Comparing information criteria for the candidates fitted to the log prices, the random walk ARIMA(0,1,0) has the lowest AIC (−12390.4). Adding AR or MA terms does not improve the fit, which is consistent with daily stock prices behaving close to a random walk.
+
+For forecasting we use `auto.arima()` on the price level, which selects **ARIMA(2,1,2) with drift**. This model is fitted to prices rather than log prices, so its AIC is not directly comparable with the candidates above.
+
+The Ljung–Box test on its residuals (Q* = 15.9, p = 0.014) rejects the null of no autocorrelation at the 5% level, so some dependence remains in the residuals. The residuals also have heavier tails than a Gaussian distribution. Both points matter for the prediction intervals in parts (d)–(f).
+
+
+## (c) Forecasting (h = 30) steps ahead
+
+```{r c_forecast}
+h <- 30
+fcast <- forecast(fit_auto, h = h)
+
+autoplot(fcast) +
+  ggtitle("AMZN ARIMA Forecast (h = 30)") +
+  xlab("Time") + ylab("Price (USD)")
+
+head(fcast$mean)
+```
+
+Using the ARIMA model from part (b), we compute a 30-step-ahead forecast, where the predictor is the conditional expectation
+\(\hat{X}_{t+h} = E(X_{t+h} \mid \mathcal{F}_t)\),
+which minimizes mean squared error. The forecast path stays close to the last observed AMZN price, while the prediction intervals widen as the horizon increases. This widening bands reflect growing uncertainty: short-term forecasts are relatively precise, but long-term forecasts become much less reliable. Thus, choosing a larger \(h\) gives a longer planning horizon at the cost of substantially higher forecast uncertainty.
+
+## (d) Analytic prediction intervals from `forecast()`
+
+
+```{r d_analytic_PI}
+alpha <- 0.05
+fcast <- forecast(fit_auto, h = h, level = 100 * (1 - alpha))
+
+autoplot(fcast) +
+  ggtitle("AMZN Forecast with 95% Analytic Prediction Intervals") +
+  xlab("Time") + ylab("Price (USD)")
+
+head(cbind(lower = fcast$lower, upper = fcast$upper))
+```
+
+
+The `forecast()` function generates analytic prediction intervals under the assumption that the ARIMA model is correctly specified and that future forecast errors are Gaussian with variance growing according to the ARIMA error structure. For a 95% interval, this results in the familiar form:
+
+\[
+\hat{X}_{t+h} \pm 1.96 \sqrt{\operatorname{Var}(X_{t+h} \mid \mathcal{F}_t)}.
+\]
+
+As seen in the plot, the intervals widen with \(h\), reflecting increasing uncertainty as we project further into the future. These analytic intervals capture only a subset of total forecasting uncertainty—namely, the randomness of future shocks and the estimated error variance. They *do not* incorporate uncertainty from model misspecification, parameter estimation, structural breaks, or changes in the data-generating process. As a result, analytic intervals are often too narrow in practice, especially for financial time series.
+
+**Benefits:**  
+- Fast and easy to compute  
+- Based on a closed-form ARIMA variance structure  
+- Reasonable when the model is well specified  
+
+**Harms / limitations:**  
+- Tend to undercover (true coverage < nominal 95%)  
+- Ignore parameter uncertainty and model uncertainty  
+- Sensitive to violations of Gaussian error assumptions  
+- Often misleadingly narrow for volatile series such as stock prices  
+
+These limitations motivate the use of **bootstrap prediction intervals**, which attempt to capture a broader range of uncertainty sources.
+
+## (e) Residual bootstrap prediction intervals
+
+```{r e_resid_bootstrap}
+set.seed(123)
+B <- 1000
+h <- 30
+
+resids <- residuals(fit_auto)
+resids <- resids - mean(resids, na.rm = TRUE)
+
+boot_paths <- matrix(NA, nrow = h, ncol = B)
+
+for (b in 1:B) {
+  innov_star <- sample(resids, size = h, replace = TRUE)
+  boot_paths[, b] <- simulate(
+    fit_auto,
+    nsim   = h,
+    future = TRUE,
+    innov  = innov_star
+  )
+}
+
+boot_lower <- apply(boot_paths, 1, quantile, probs = 0.025)
+boot_upper <- apply(boot_paths, 1, quantile, probs = 0.975)
+
+last_time <- tail(index(AMZN_close), 1)
+future_index <- seq(from = last_time + 1, by = "days", length.out = h)
+
+boot_lower_xts <- xts(boot_lower, order.by = future_index)
+boot_upper_xts <- xts(boot_upper, order.by = future_index)
+pt_xts         <- xts(as.numeric(fcast$mean), order.by = future_index)
+
+df_actual <- data.frame(
+  date = index(AMZN_close),
+  price = as.numeric(AMZN_close)
+)
+
+df_point <- data.frame(
+  date = future_index,
+  forecast = as.numeric(fcast$mean)
+)
+
+df_lower <- data.frame(
+  date = future_index,
+  lower = boot_lower
+)
+
+df_upper <- data.frame(
+  date = future_index,
+  upper = boot_upper
+)
+
+# Plot
+ggplot() +
+  geom_line(data = df_actual, aes(x = date, y = price), color = "black") +
+  geom_line(data = df_point, aes(x = date, y = forecast), color = "blue") +
+  geom_line(data = df_lower, aes(x = date, y = lower), color = "red") +
+  geom_line(data = df_upper, aes(x = date, y = upper), color = "red") +
+  ggtitle("Residual Bootstrap Prediction Intervals for AMZN") +
+  xlab("Date") + ylab("Price (USD)")
+
+```
+
+
+We construct residual bootstrap prediction intervals by resampling the centred ARIMA residuals and using them as pseudo-innovations in the fitted model. For each bootstrap replication \(b = 1,\dots,B\), we:
+
+1. Draw a sequence of \(h\) residuals with replacement from the empirical residuals.
+2. Treat these as future innovations and simulate an \(h\)-step path from the ARIMA model conditional on the observed data.
+3. Repeat this \(B\) times and, for each horizon \(k\), take the empirical 2.5% and 97.5% quantiles of the simulated values as the bootstrap prediction interval.
+
+These intervals only assume that the forecast errors are independent with the **same empirical distribution** as the residuals; no Normality assumption is needed. In our plot, the bootstrap bands are similar in shape to the analytic bands from part (d), but they may be slightly wider and can be asymmetric, reflecting the heavy-tailed, skewed behavior of the residuals. 
+
+Compared with the Gaussian intervals in part (d), the bootstrap intervals better respect the observed error distribution, but they still ignore model uncertainty and the possibility of structural breaks. Moreover, the method relies on residuals being approximately independent—if there is remaining autocorrelation, the bootstrap may still underestimate uncertainty.
+
+## (f) Moving Block Bootstrap (MBB)
+
+
+```{r f_mbb_bootstrap}
+set.seed(2025)
+B <- 500
+h <- 30
+l <- 5
+
+resids <- residuals(fit_auto)
+resids <- resids - mean(resids, na.rm = TRUE)
+n <- length(resids)
+
+starts <- 1:(n - l + 1) 
+
+mbb_paths <- matrix(NA, nrow = h, ncol = B)
+
+for (b in 1:B) {
+  K <- ceiling(h / l)
+  block_starts <- sample(starts, size = K, replace = TRUE)
+  
+  innov_star <- unlist(lapply(block_starts, function(s) resids[s:(s + l - 1)]))
+  innov_star <- innov_star[1:h]
+  
+  mbb_paths[, b] <- simulate(
+    fit_auto,
+    nsim   = h,
+    future = TRUE,
+    innov  = innov_star
+  )
+}
+
+mbb_lower <- apply(mbb_paths, 1, quantile, probs = 0.025)
+mbb_upper <- apply(mbb_paths, 1, quantile, probs = 0.975)
+
+df_mbb_lower <- data.frame(date = future_index, lower = mbb_lower)
+df_mbb_upper <- data.frame(date = future_index, upper = mbb_upper)
+
+ggplot() +
+  geom_line(data = df_actual, aes(x = date, y = price), color = "black") +
+  geom_line(data = df_point, aes(x = date, y = forecast), color = "blue") +
+  geom_line(data = df_mbb_lower, aes(x = date, y = lower), color = "red") +
+  geom_line(data = df_mbb_upper, aes(x = date, y = upper), color = "red") +
+  ggtitle("Moving Block Bootstrap Prediction Intervals for AMZN") +
+  xlab("Date") + ylab("Price (USD)")
+
+
+```
+
+
+The Moving Block Bootstrap resamples **blocks of consecutive residuals**, preserving the short-term dependence that iid resampling ignores. In the code, blocks of length \(l = 5\) are sampled and stitched together to form bootstrap innovation sequences, which are then used to simulate \(B = 500\) future paths from the ARIMA model. The 2.5% and 97.5% quantiles give the MBB 95% prediction intervals.
+
+Compared with the analytic intervals in part (d) and the iid bootstrap in part (e), the MBB intervals are typically slightly wider and smoother, reflecting the dependence still present in the residuals. This makes MBB a more realistic measure of forecast uncertainty for time-series data.
+
+---
+
+## References
+
+[1] Peter J. Brockwell and Richard A. Davis. *Introduction to Time Series and Forecasting*. 3rd edition. Springer, 2016. DOI: https://doi.org/10.1007/978-3-319-29854-2.
+
+[2] Ruey S. Tsay. *An Introduction to Analysis of Financial Data with R*. Wiley, 2013.DOI: https://doi.org/10.1002/9781119209157.
+
+[3] James D. Hamilton. *Time Series Analysis*. Princeton University Press, 1994. 
+
+[4] Wayne A. Fuller. *Introduction to Statistical Time Series*. Wiley, 1996. DOI: https://doi.org/10.1002/9780470316917.
+
+[5] Fumio Hayashi. *Econometrics*. Princeton University Press, 2000
